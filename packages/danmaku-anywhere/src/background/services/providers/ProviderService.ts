@@ -263,10 +263,10 @@ export class ProviderService {
   }
 
   async probeLogin<T = unknown>(manifestId: string): Promise<T | null> {
-    await this.manifestRegistry.ready
-    return this.manifestRegistry
-      .getRunner(manifestId)
-      .runLoginProbe<T>(undefined, MANIFEST_RUN_OPTIONS)
+    return (await this.getRegisteredRunner(manifestId)).runLoginProbe<T>(
+      undefined,
+      MANIFEST_RUN_OPTIONS
+    )
   }
 
   // Resolves whether a manifest-driven source needs a login/cookie action so
@@ -331,6 +331,33 @@ export class ProviderService {
         this.logger.error('Install handling failed:', e)
       })
     })
+
+    void this.bootstrapCatalog()
+  }
+
+  private async bootstrapCatalog(): Promise<void> {
+    try {
+      await this.manifestRegistry.ready
+      const [lastCheckedAt, configs] = await Promise.all([
+        this.manifestRegistry.getLastCheckedAt(),
+        this.providerConfigService.getAll(),
+      ])
+      const registered = new Set(this.manifestRegistry.list())
+      const hasMissingManifest = configs.some((config) => {
+        return (
+          config.manifestId !== LEGACY_MACCMS_ID &&
+          !registered.has(config.manifestId)
+        )
+      })
+
+      if (lastCheckedAt !== null && !hasMissingManifest) {
+        return
+      }
+
+      await this.syncCatalog()
+    } catch (e) {
+      this.logger.warn('Catalog bootstrap failed:', e)
+    }
   }
 
   private async onInstalled(reason: string): Promise<void> {
@@ -389,6 +416,27 @@ export class ProviderService {
     return true
   }
 
+  private async getRegisteredRunner(manifestId: string) {
+    await this.manifestRegistry.ready
+    try {
+      return this.manifestRegistry.getRunner(manifestId)
+    } catch (error) {
+      const synced = await this.syncCatalog().catch((syncError) => {
+        this.logger.warn('Manifest sync failed while resolving source:', {
+          manifestId,
+          syncError,
+        })
+        return false
+      })
+
+      if (!synced) {
+        throw error
+      }
+
+      return this.manifestRegistry.getRunner(manifestId)
+    }
+  }
+
   // Seed the preloaded configs once, after the catalog loads so each name comes
   // from its manifest. Skips entirely until every preloaded manifest is present
   // so a transient partial fetch never seeds a subset and then locks.
@@ -422,8 +470,7 @@ export class ProviderService {
     manifestId: string,
     locale?: string
   ): Promise<ProviderManifestSpec> {
-    await this.manifestRegistry.ready
-    const { manifest } = this.manifestRegistry.getRunner(manifestId)
+    const { manifest } = await this.getRegisteredRunner(manifestId)
     const display = getDisplayStrings(manifest, locale)
     return {
       name: display.name,

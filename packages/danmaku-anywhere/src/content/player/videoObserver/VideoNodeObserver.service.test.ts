@@ -8,11 +8,24 @@ const REMOVE_DEBOUNCE_MS = 500
 
 // jsdom doesn't drive media playback or layout, so stub paused and checkVisibility
 function makeVideo(
-  opts: { paused?: boolean; visible?: boolean } = {}
+  opts: {
+    paused?: boolean
+    visible?: boolean
+    clientWidth?: number
+    clientHeight?: number
+  } = {}
 ): HTMLVideoElement {
   const video = document.createElement('video')
   Object.defineProperty(video, 'paused', {
     get: () => opts.paused ?? true,
+    configurable: true,
+  })
+  Object.defineProperty(video, 'clientWidth', {
+    get: () => opts.clientWidth ?? 100,
+    configurable: true,
+  })
+  Object.defineProperty(video, 'clientHeight', {
+    get: () => opts.clientHeight ?? 100,
     configurable: true,
   })
   video.checkVisibility = vi.fn(() => opts.visible ?? true)
@@ -243,6 +256,46 @@ describe('VideoNodeObserverService', () => {
       container.appendChild(playingHidden)
       await flush()
       expect(service.activeVideo).toBe(playingHidden)
+    })
+
+    it('prefers the larger playing+visible video when multiple videos are active', async () => {
+      service.start('video')
+      const preview = makeVideo({
+        paused: false,
+        visible: true,
+        clientWidth: 320,
+        clientHeight: 180,
+      })
+      const main = makeVideo({
+        paused: false,
+        visible: true,
+        clientWidth: 1920,
+        clientHeight: 1080,
+      })
+      container.appendChild(preview)
+      container.appendChild(main)
+      await flush()
+      expect(service.activeVideo).toBe(main)
+    })
+
+    it('prefers the larger visible video when multiple paused videos exist', async () => {
+      service.start('video')
+      const small = makeVideo({
+        paused: true,
+        visible: true,
+        clientWidth: 320,
+        clientHeight: 180,
+      })
+      const large = makeVideo({
+        paused: true,
+        visible: true,
+        clientWidth: 1280,
+        clientHeight: 720,
+      })
+      container.appendChild(small)
+      container.appendChild(large)
+      await flush()
+      expect(service.activeVideo).toBe(large)
     })
 
     it('prefers a visible video over an invisible one when both are paused', async () => {

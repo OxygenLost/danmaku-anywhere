@@ -51,30 +51,39 @@ export class VideoStack {
    * Select the highest-priority video from the stack.
    *
    * Priority order:
-   * 1. Playing and visible
-   * 2. Playing (any visibility)
-   * 3. Visible (any play state)
-   * 4. First in stack (FIFO)
+   * 1. Playing and visible, largest rendered area wins
+   * 2. Playing, largest rendered area wins
+   * 3. Visible, largest rendered area wins
+   * 4. Largest rendered area
+   * 5. First in stack (FIFO)
    */
   selectBest(): HTMLVideoElement | undefined {
-    let playing: HTMLVideoElement | undefined
-    let visible: HTMLVideoElement | undefined
+    let best:
+      | {
+          video: HTMLVideoElement
+          bucket: number
+          area: number
+        }
+      | undefined
 
-    for (const v of this.videos) {
-      const isPlaying = !v.paused
-      const isVisible = v.checkVisibility()
-      if (isPlaying && isVisible) {
-        return v
-      }
-      if (isPlaying && !playing) {
-        playing = v
-      }
-      if (isVisible && !visible) {
-        visible = v
+    for (const video of this.videos) {
+      const bucket = getPriorityBucket(video)
+      const area = getRenderedArea(video)
+
+      if (
+        best === undefined ||
+        bucket < best.bucket ||
+        (bucket === best.bucket && area > best.area)
+      ) {
+        best = {
+          video,
+          bucket,
+          area,
+        }
       }
     }
 
-    return playing ?? visible ?? this.videos[0]
+    return best?.video
   }
 
   /** Remove all tracked videos and detach their listeners. */
@@ -88,4 +97,38 @@ export class VideoStack {
     }
     this.videos = []
   }
+}
+
+function getPriorityBucket(video: HTMLVideoElement): number {
+  const playing = !video.paused
+  const visible = isVisible(video)
+
+  if (playing && visible) {
+    return 0
+  }
+  if (playing) {
+    return 1
+  }
+  if (visible) {
+    return 2
+  }
+  return 3
+}
+
+function isVisible(video: HTMLVideoElement): boolean {
+  if (typeof video.checkVisibility === 'function') {
+    try {
+      return video.checkVisibility()
+    } catch {
+      // Some browsers and video lifecycles are less consistent here.
+    }
+  }
+
+  return getRenderedArea(video) > 0
+}
+
+function getRenderedArea(video: HTMLVideoElement): number {
+  const width = video.clientWidth || video.getBoundingClientRect().width || 0
+  const height = video.clientHeight || video.getBoundingClientRect().height || 0
+  return width * height
 }

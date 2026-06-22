@@ -214,6 +214,45 @@ describe('ProviderService.getManifestSpec', () => {
 
     await expect(service.getManifestSpec('missing')).rejects.toThrow()
   })
+
+  it('syncs the catalog and retries when the manifest is missing locally', async () => {
+    const getRunner = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('no manifest registered with id: dandanplay')
+      })
+      .mockImplementation(() => {
+        return {
+          manifest: {
+            id: 'dandanplay',
+            name: 'DanDanPlay',
+          },
+        }
+      })
+    const registry = {
+      ready: Promise.resolve(true),
+      getRunner,
+    } as unknown as ManifestRegistry
+    const service = new ProviderService(
+      {} as unknown as DanmakuService,
+      {} as unknown as SeasonService,
+      {
+        getAll: vi.fn(async () => []),
+      } as unknown as ProviderConfigService,
+      vi.fn(() => makeProvider()),
+      registry,
+      {} as unknown as BookmarkService,
+      silentLogger,
+      silentExtensionOptions
+    )
+    const syncCatalog = vi.spyOn(service, 'syncCatalog').mockResolvedValue(true)
+
+    const spec = await service.getManifestSpec('dandanplay')
+
+    expect(syncCatalog).toHaveBeenCalledTimes(1)
+    expect(getRunner).toHaveBeenCalledTimes(2)
+    expect(spec.name).toBe('DanDanPlay')
+  })
 })
 
 describe('ProviderService legacy-maccms decoupling', () => {
@@ -673,6 +712,60 @@ describe('ProviderService.seedDefaultProviders', () => {
     expect(markSeeded).toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
     expect(hasSeeded).toHaveBeenCalled()
+  })
+
+  it('bootstraps the catalog on startup when synced configs exist but manifests are missing locally', async () => {
+    const getAll = vi.fn(async () => [
+      {
+        id: 'dandanplay',
+        manifestId: 'dandanplay',
+        name: 'DanDanPlay',
+        enabled: true,
+        configValues: {},
+      },
+    ])
+    const registry = {
+      ready: Promise.resolve(true),
+      getLastCheckedAt: vi.fn(async () => null),
+      list: vi.fn(() => []),
+      update: vi.fn(async () => true),
+      getPendingUpdates: vi.fn(async () => []),
+      recordChecked: vi.fn(async () => {}),
+      listManifests: vi.fn(() => [
+        { id: 'dandanplay', name: '弹弹play' },
+        { id: 'bilibili', name: 'B站' },
+        { id: 'tencent', name: '腾讯视频' },
+      ]),
+    } as unknown as ManifestRegistry
+
+    const providerConfigService = {
+      getAll,
+      hasSeeded: vi.fn(async () => true),
+      markSeeded: vi.fn(async () => {}),
+      options: {
+        set: vi.fn(async () => {}),
+      },
+    } as unknown as ProviderConfigService
+
+    const service = new ProviderService(
+      {} as unknown as DanmakuService,
+      {} as unknown as SeasonService,
+      providerConfigService,
+      vi.fn(),
+      registry,
+      {} as unknown as BookmarkService,
+      silentLogger,
+      silentExtensionOptions
+    )
+
+    const syncCatalog = vi.spyOn(service, 'syncCatalog')
+
+    await (
+      service as unknown as { bootstrapCatalog(): Promise<void> }
+    ).bootstrapCatalog()
+
+    expect(getAll).toHaveBeenCalled()
+    expect(syncCatalog).toHaveBeenCalled()
   })
 
   it('seeds when a brand-new install fires onInstalled', async () => {
