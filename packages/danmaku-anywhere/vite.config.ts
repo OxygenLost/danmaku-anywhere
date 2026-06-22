@@ -1,24 +1,18 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { crx } from '@crxjs/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { defaultClientConditions, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { manifest } from './manifest'
-import { getBuildContext } from './scripts/getBuildContext'
+import { getBuildContext } from './scripts/getBuildContext.js'
 import { vendorRuntimeAssets } from './scripts/vendorRuntimeAssets'
 
 const { browser, appVersion, isDev, daEnv, gitBranch } = getBuildContext()
 
-const { isChrome, isFirefox } = browser
+const { isChrome, isFirefox, isSafari } = browser
 
-if (!['chrome', 'firefox'].includes(browser.name)) {
-  throw new Error(
-    `Browser target must be either 'chrome' or 'firefox', but got ${browser.name}`
-  )
-}
-
-const defaultPort = isChrome ? 23333 : 23334
+const defaultPort = isChrome ? 23333 : isFirefox ? 23334 : 23335
 const envPort = process.env.VITE_PORT
   ? Number(process.env.VITE_PORT)
   : undefined
@@ -32,21 +26,28 @@ console.log('Building for', {
   gitBranch,
 })
 
-// E2E builds run without a developer .env (CI and fresh checkouts), but the DNR
-// rule that stamps the proxy Origin header rejects undefined values. Inject
-// placeholder hosts that Playwright routes intercept; an exported env var (not a
-// .env file, which this define overrides) still points an e2e build at a backend.
-const e2eProxyDefines =
-  daEnv === 'e2e'
-    ? {
-        'import.meta.env.VITE_PROXY_URL': JSON.stringify(
-          process.env.VITE_PROXY_URL || 'https://api.danmaku.test'
-        ),
-        'import.meta.env.VITE_PROXY_ORIGIN': JSON.stringify(
-          process.env.VITE_PROXY_ORIGIN || 'https://danmaku.test'
-        ),
-      }
-    : {}
+const fallbackProxyUrls = {
+  dev: 'https://api.danmaku-staging.weeblify.app',
+  preview: 'https://api.danmaku-staging.weeblify.app',
+  prod: 'https://api.danmaku.weeblify.app',
+  e2e: 'https://api.danmaku.test',
+}
+
+const fallbackProxyOrigins = {
+  dev: 'https://danmaku.weeblify.app',
+  preview: 'https://danmaku.weeblify.app',
+  prod: 'https://danmaku.weeblify.app',
+  e2e: 'https://danmaku.test',
+}
+
+const proxyDefines = {
+  'import.meta.env.VITE_PROXY_URL': JSON.stringify(
+    process.env.VITE_PROXY_URL || fallbackProxyUrls[daEnv]
+  ),
+  'import.meta.env.VITE_PROXY_ORIGIN': JSON.stringify(
+    process.env.VITE_PROXY_ORIGIN || fallbackProxyOrigins[daEnv]
+  ),
+}
 
 // Stamps the output with build metadata so the e2e setup can refuse to run
 // against a stale or wrong-env build (see e2e/setup/globalSetup.ts). Skipped
@@ -72,13 +73,94 @@ function buildInfo(): Plugin {
   }
 }
 
+function safariManifestCompat(): Plugin {
+  let outDir = ''
+  const hostMatches = ['https://*/*', 'http://*/*']
+  const allowedResources = new Set([
+    'assets/*',
+    'pages/segmenter.html',
+    'mediapipe/wasm/*',
+    'mediapipe/models/*',
+    'ort/*',
+  ])
+  const normalizeMatches = (matches: string[] = []) => {
+    const normalized = new Set<string>()
+    for (const match of matches) {
+      if (match === '<all_urls>') {
+        hostMatches.forEach((value) => normalized.add(value))
+        continue
+      }
+      if (match === 'file:///*') {
+        continue
+      }
+      normalized.add(match)
+    }
+    return [...normalized]
+  }
+
+  return {
+    name: 'da:safari-manifest-compat',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir)
+    },
+    closeBundle() {
+      if (!isSafari) {
+        return
+      }
+
+      const manifestPath = path.join(outDir, 'manifest.json')
+      const outputManifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+      const webAccessibleResources = new Map<string, Set<string>>()
+      for (const resource of outputManifest.web_accessible_resources ?? []) {
+        const matches = normalizeMatches(resource.matches)
+        const resources = (resource.resources ?? []).filter((value: string) => {
+          return (
+            value !== '**/*' && value !== '*' && allowedResources.has(value)
+          )
+        })
+        if (matches.length === 0 || resources.length === 0) {
+          continue
+        }
+        const key = JSON.stringify(matches)
+        const current = webAccessibleResources.get(key) ?? new Set<string>()
+        resources.forEach((value: string) => current.add(value))
+        webAccessibleResources.set(key, current)
+      }
+
+      for (const [key, resources] of webAccessibleResources) {
+        const matches = JSON.parse(key)
+        if (hostMatches.every((match) => matches.includes(match))) {
+          allowedResources.forEach((value) => resources.add(value))
+          break
+        }
+      }
+
+      outputManifest.web_accessible_resources = [
+        ...webAccessibleResources.entries(),
+      ].map(([key, resources]) => {
+        return {
+          matches: JSON.parse(key),
+          resources: [...resources],
+        }
+      })
+
+      writeFileSync(
+        manifestPath,
+        `${JSON.stringify(outputManifest, null, 2)}\n`
+      )
+    },
+  }
+}
+
 export default defineConfig({
   // @ts-ignore
   plugins: [
     vendorRuntimeAssets(),
     react({}),
-    crx({ manifest, browser: browser.name }),
+    crx({ manifest, browser: isSafari ? 'chrome' : browser.name }),
     buildInfo(),
+    safariManifestCompat(),
   ],
   // Don't pre-bundle the variable font packages: when crxjs serves dev assets,
   // `?url` for pre-bundled CSS resolves to a `/vendor/...__url.js` shim instead
@@ -126,7 +208,7 @@ export default defineConfig({
     'import.meta.env.VITE_DA_BRANCH': JSON.stringify(
       daEnv === 'prod' ? '' : gitBranch
     ),
-    ...e2eProxyDefines,
+    ...proxyDefines,
   },
   build: {
     emptyOutDir: true,

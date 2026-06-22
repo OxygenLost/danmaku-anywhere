@@ -1,9 +1,9 @@
 import { defineManifest } from '@crxjs/vite-plugin'
-import { getBuildContext } from './scripts/getBuildContext'
+import { getBuildContext } from './scripts/getBuildContext.js'
 
 const { isDev, browser, appVersion } = getBuildContext()
 
-const { isChrome, isFirefox } = browser
+const { isChrome, isFirefox, isSafari } = browser
 
 const permissions: chrome.runtime.ManifestPermissions[] = [
   'storage',
@@ -31,6 +31,30 @@ const APP_URLS = [
   'http://localhost:4200/*', // local dev
 ]
 
+const HOST_MATCHES = ['https://*/*', 'http://*/*'] as const
+const ALL_HOST_MATCHES = [...HOST_MATCHES, 'file:///*'] as const
+
+const WEB_ACCESSIBLE_RESOURCES = isSafari
+  ? [
+      {
+        matches: HOST_MATCHES,
+        resources: [
+          'assets/*',
+          'pages/segmenter.html',
+          'mediapipe/wasm/*',
+          'mediapipe/models/*',
+          'ort/*',
+        ],
+      },
+    ]
+  : [
+      {
+        matches: ['<all_urls>', 'file:///*'],
+        resources: ['**/*', '*'],
+        use_dynamic_url: false,
+      },
+    ]
+
 export const manifest = defineManifest({
   manifest_version: 3,
   name: '__MSG_extName__',
@@ -43,7 +67,7 @@ export const manifest = defineManifest({
   },
   background: {
     service_worker: 'src/background/index.ts',
-    scripts: ['src/background/index.ts'],
+    ...(isFirefox && { scripts: ['src/background/index.ts'] }),
     type: 'module',
   },
   content_scripts: [
@@ -61,10 +85,10 @@ export const manifest = defineManifest({
     },
   ],
   permissions,
-  host_permissions: ['https://*/*', 'http://*/*', 'file:///*'],
+  host_permissions: ALL_HOST_MATCHES,
   externally_connectable:
-    // not supported in firefox
-    isFirefox
+    // not supported in Firefox; Safari support needs separate validation.
+    isFirefox || isSafari
       ? undefined
       : {
           matches: [
@@ -89,13 +113,7 @@ export const manifest = defineManifest({
       },
     },
   }),
-  web_accessible_resources: [
-    {
-      matches: ['<all_urls>', 'file:///*'],
-      resources: ['**/*', '*'],
-      use_dynamic_url: false,
-    },
-  ],
+  web_accessible_resources: WEB_ACCESSIBLE_RESOURCES,
   declarative_net_request: {
     rule_resources: [
       {

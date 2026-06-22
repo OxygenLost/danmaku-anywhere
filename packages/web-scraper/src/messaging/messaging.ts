@@ -147,7 +147,19 @@ export type SetHeaderRule = {
   origin?: string
 }
 
+function hasDnrSessionRules(): boolean {
+  return Boolean(
+    typeof chrome !== 'undefined' &&
+      typeof chrome.declarativeNetRequest?.getSessionRules === 'function' &&
+      typeof chrome.declarativeNetRequest.updateSessionRules === 'function'
+  )
+}
+
 export const setRequestHeaderRule = async (headerRule: SetHeaderRule) => {
+  if (!hasDnrSessionRules()) {
+    return
+  }
+
   const existingRules = await chrome.declarativeNetRequest.getSessionRules()
 
   // check if url exists, if it does, remove the rule
@@ -202,13 +214,19 @@ export const setRequestHeaderRule = async (headerRule: SetHeaderRule) => {
   }
 
   const headersToSet =
-    headerRule.headers?.map(
-      (h): chrome.declarativeNetRequest.ModifyHeaderInfo => {
-        return {
-          header: h.name,
-          operation: 'set',
-          value: h.value!,
+    headerRule.headers?.flatMap(
+      (h): chrome.declarativeNetRequest.ModifyHeaderInfo[] => {
+        if (h.value === undefined) {
+          return []
         }
+
+        return [
+          {
+            header: h.name,
+            operation: 'set',
+            value: h.value,
+          },
+        ]
       }
     ) ?? []
 

@@ -3,6 +3,12 @@ import { ExtensionOptionsService } from '@/common/options/extensionOptions/servi
 import { container } from '../ioc'
 import { setSessionHeader } from './setSessionHeader'
 
+/**
+ * Covers DNR session-header rewrite rules: rule creation/removal, unique ID
+ * allocation under concurrency, initiator-domain scoping, and no-op behavior
+ * when session rules are unavailable.
+ */
+
 describe('setSessionHeader', () => {
   let rules: any[] = []
 
@@ -55,6 +61,23 @@ describe('setSessionHeader', () => {
     expect(rules[0].action.requestHeaders[0].header).toBe('X-Test')
 
     await removeCall.removeRule()
+    expect(rules).toHaveLength(0)
+  })
+
+  it('returns a no-op handle when DNR session rules are unavailable', async () => {
+    vi.stubGlobal('chrome', {
+      declarativeNetRequest: {},
+      runtime: {
+        getURL: vi.fn().mockReturnValue('chrome-extension://test'),
+      },
+    })
+
+    const handle = await setSessionHeader('https://example.com', {
+      'X-Test': '1',
+    })
+
+    expect(handle.ruleId).toBe(-1)
+    await expect(handle.removeRule()).resolves.toBeUndefined()
     expect(rules).toHaveLength(0)
   })
 

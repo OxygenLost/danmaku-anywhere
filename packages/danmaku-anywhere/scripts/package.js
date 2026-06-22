@@ -1,4 +1,4 @@
-import { exec } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,21 +30,30 @@ for (const file of files) {
   }
 }
 
-exec(
-  `tar -czf ${packagePath}/${tarFileName} -C ${buildPath} ./ --xform s:'^./'::`,
-  (error) => {
-    if (error) {
-      console.error('Error occurred:', error)
-      return
-    }
-    console.log(`Package created: ${packagePath}/${tarFileName}`)
-  }
-)
+function run(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: 'inherit', ...options })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolve()
+      } else {
+        reject(new Error(`${command} exited with code ${code}`))
+      }
+    })
+  })
+}
 
-exec(`cd ${buildPath} && zip -r ${packagePath}/${zipFileName} ./`, (error) => {
-  if (error) {
-    console.error('Error occurred:', error)
-    return
-  }
-  console.log(`Package created: ${packagePath}/${zipFileName}`)
+await run('tar', [
+  '-czf',
+  path.join(packagePath, tarFileName),
+  '-C',
+  buildPath,
+  '.',
+])
+console.log(`Package created: ${path.join(packagePath, tarFileName)}`)
+
+await run('zip', ['-r', path.join(packagePath, zipFileName), '.'], {
+  cwd: buildPath,
 })
+console.log(`Package created: ${path.join(packagePath, zipFileName)}`)

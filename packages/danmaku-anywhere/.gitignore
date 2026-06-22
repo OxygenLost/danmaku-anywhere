@@ -1,5 +1,6 @@
 extention-profile
 build-standalone
+safari/
 test-results
 
 public/mediapipe/wasm/

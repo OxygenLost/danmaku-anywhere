@@ -11,6 +11,7 @@
   "scripts": {
     "build": "vite build --outDir build --emptyOutDir",
     "build:firefox": "VITE_TARGET_BROWSER=firefox pnpm run build",
+    "build:safari": "VITE_TARGET_BROWSER=safari pnpm run build",
     "dev": "vite",
     "dev:browser": "node scripts/open-browser.ts",
     "dev:browser:build": "node scripts/open-browser.ts --build",
@@ -23,6 +24,7 @@
     "lint:ci": "biome ci",
     "package": "node ./scripts/package.js",
     "package:firefox": "VITE_TARGET_BROWSER=firefox pnpm run package",
+    "package:safari": "VITE_TARGET_BROWSER=safari pnpm run package",
     "postbuild": "node ./scripts/removeViteDir.js",
     "prestandalone:build": "pnpm --filter @danmaku-anywhere/danmaku-provider protobuf:compile",
     "pretest:e2e": "VITE_DA_ENV=e2e pnpm run build",
@@ -31,10 +33,12 @@
     "standalone:deploy": "wrangler deploy",
     "standalone:dev": "pnpm --filter @danmaku-anywhere/danmaku-provider protobuf:compile && vite --config vite.standalone.config.ts",
     "standalone:serve": "vite preview --config vite.standalone.config.ts",
+    "safari:project": "node ./scripts/createSafariProject.js",
     "start:firefox": "web-ext run --source-dir ./build --devtools -p ./extention-profile --profile-create-if-missing --keep-profile-changes --pref extensions.dnr.feedback=true",
     "start:firefox-android": "pnpm run start:firefox -t firefox-android --firefox-apk org.mozilla.firefox_beta --pref extensions.dnr.feedback=true",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:manifest": "node --experimental-strip-types ./scripts/manifestSmoke.mjs",
     "tsc": "tsc",
     "type-check": "tsc --noEmit",
     "wrangler": "wrangler"

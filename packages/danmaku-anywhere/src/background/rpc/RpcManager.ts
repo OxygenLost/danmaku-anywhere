@@ -25,6 +25,11 @@ import { ManifestSandbox } from '@/background/services/providers/ManifestSandbox
 import { invalidateContentScriptData } from '@/background/utils/invalidateContentScriptData'
 import { AuthClientService } from '@/common/auth/AuthClientService'
 import type { EpisodeFetchBySeasonParams } from '@/common/danmaku/dto'
+import {
+  hasExternalMessaging,
+  hasFontSettings,
+  hasPopupWindows,
+} from '@/common/environment/browserCapabilities'
 import { type ILogger, LoggerSymbol } from '@/common/Logger'
 import { ExtensionOptionsService } from '@/common/options/extensionOptions/service'
 import { MountConfigService } from '@/common/options/mountConfig/service'
@@ -325,6 +330,10 @@ export class RpcManager {
           return this.aiService.testConnection(config)
         },
         getFontList: async () => {
+          if (!hasFontSettings()) {
+            return []
+          }
+
           return chrome.fontSettings.getFontList()
         },
         getPlatformInfo: async () => {
@@ -355,6 +364,15 @@ export class RpcManager {
           await setRequestHeaderRule(rule)
         },
         openPopupInNewWindow: async ({ path, width, height }) => {
+          if (!hasPopupWindows()) {
+            void chrome.tabs.create({
+              url: chrome.runtime.getURL(
+                `pages/popup.html?detached=1#/${path}`
+              ),
+            })
+            return
+          }
+
           void chrome.windows.create({
             url: chrome.runtime.getURL(`pages/popup.html?detached=1#/${path}`),
             type: 'popup',
@@ -559,6 +577,10 @@ export class RpcManager {
     rpcRelay.listen(chrome.runtime.onMessage)
 
     // also listen to external messages
-    rpcServer.listen(chrome.runtime.onMessageExternal)
+    if (hasExternalMessaging()) {
+      rpcServer.listen(chrome.runtime.onMessageExternal)
+    } else {
+      this.logger.warn('External runtime messaging is unavailable')
+    }
   }
 }

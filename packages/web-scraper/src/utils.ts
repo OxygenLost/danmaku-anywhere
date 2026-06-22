@@ -18,13 +18,11 @@ const waitForTabNavigation = async (
 
   const cleanupCbs: (() => void)[] = []
 
-  using cleanup = new DisposableStack()
-
-  cleanup.defer(() => {
+  const cleanup = () => {
     cleanupCbs.forEach((cb) => cb())
     cleanupCbs.length = 0
     clearTimeout(t)
-  })
+  }
 
   const tabCloseListener = (_tabId: number) => {
     if (_tabId === tabId) {
@@ -76,8 +74,11 @@ const waitForTabNavigation = async (
     chrome.webNavigation.onErrorOccurred.removeListener(navErrorListener)
   })
 
-  // the promise must be awaited here so the cleanup only happens after the promise is resolved
-  await promise
+  try {
+    await promise
+  } finally {
+    cleanup()
+  }
 }
 
 // poll the tab's url and wait for tab to leave chrome:// url

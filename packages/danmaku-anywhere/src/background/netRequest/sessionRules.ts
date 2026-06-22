@@ -1,6 +1,8 @@
 import { Mutex } from 'async-mutex'
+import { hasDnrSessionRules } from '@/common/environment/browserCapabilities'
 
 const mutex = new Mutex()
+const NOOP_SESSION_RULE_ID = -1
 
 // Monotonic DNR rule-id counter, mutex-guarded. Primed from existing rules on
 // cold start / SW restart (persisted session rules would otherwise collide),
@@ -19,7 +21,19 @@ export interface SessionRuleHandle {
   [Symbol.asyncDispose](): Promise<void>
 }
 
+const noopSessionRuleHandle: SessionRuleHandle = {
+  ruleId: NOOP_SESSION_RULE_ID,
+  removeRule: async () => undefined,
+  async [Symbol.asyncDispose]() {
+    return undefined
+  },
+}
+
 export async function removeSessionRule(ruleId: number): Promise<void> {
+  if (!hasDnrSessionRules() || ruleId === NOOP_SESSION_RULE_ID) {
+    return
+  }
+
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [ruleId],
   })
@@ -30,6 +44,10 @@ export async function removeSessionRule(ruleId: number): Promise<void> {
 export async function addSessionRule(
   buildRule: (id: number) => chrome.declarativeNetRequest.Rule
 ): Promise<SessionRuleHandle> {
+  if (!hasDnrSessionRules()) {
+    return noopSessionRuleHandle
+  }
+
   const release = await mutex.acquire()
   let ruleId: number
   try {

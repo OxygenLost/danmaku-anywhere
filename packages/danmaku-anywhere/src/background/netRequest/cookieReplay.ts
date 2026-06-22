@@ -1,6 +1,8 @@
 // fetch() strips Set-Cookie (forbidden response header). This module
 // captures it from webRequest and replays it for manifest engine use.
 
+import { hasWebRequestResponseHeaders } from '@/common/environment/browserCapabilities'
+
 const CAPTURE_TTL_MS = 60_000
 
 interface Captured {
@@ -56,54 +58,75 @@ function parseSetCookie(line: string): ParsedSetCookie | null {
 }
 
 export function setupCookieReplay(): void {
-  if (typeof chrome === 'undefined' || !chrome.webRequest) {
+  if (!hasWebRequestResponseHeaders()) {
     return
   }
   if (isSetUp) {
     return
   }
-  isSetUp = true
-  chrome.webRequest.onHeadersReceived.addListener(
-    (details): chrome.webRequest.BlockingResponse => {
-      // tabId === -1: SW request, not a user tab.
-      if (details.tabId !== -1 || !details.responseHeaders) {
-        return {}
-      }
-      const now = Date.now()
-      pruneStale(now)
 
-      const url = new URL(details.url)
-      const host = url.hostname
-      const captured: string[] = []
-
-      for (const h of details.responseHeaders) {
-        if (h.name.toLowerCase() !== 'set-cookie' || !h.value) {
-          continue
-        }
-        captured.push(h.value)
-
-        const parsed = parseSetCookie(h.value)
-        if (!parsed) {
-          continue
-        }
-        let jar = cookieJarByHost.get(host)
-        if (!jar) {
-          jar = new Map()
-          cookieJarByHost.set(host, jar)
-        }
-        if (parsed.value === '' || /\bmax-age=0\b/i.test(h.value)) {
-          jar.delete(parsed.name)
-        } else {
-          jar.set(parsed.name, parsed.value)
-        }
-      }
-
-      if (captured.length > 0) {
-        setCookieByUrl.set(details.url, { cookies: captured, insertedAt: now })
-      }
+  const listener = (details: chrome.webRequest.OnHeadersReceivedDetails) => {
+    // tabId === -1: SW request, not a user tab.
+    if (details.tabId !== -1 || !details.responseHeaders) {
       return {}
-    },
-    { urls: ['<all_urls>'] },
-    ['responseHeaders', 'extraHeaders']
-  )
+    }
+    const now = Date.now()
+    pruneStale(now)
+
+    const url = new URL(details.url)
+    const host = url.hostname
+    const captured: string[] = []
+
+    for (const h of details.responseHeaders) {
+      if (h.name.toLowerCase() !== 'set-cookie' || !h.value) {
+        continue
+      }
+      captured.push(h.value)
+
+      const parsed = parseSetCookie(h.value)
+      if (!parsed) {
+        continue
+      }
+      let jar = cookieJarByHost.get(host)
+      if (!jar) {
+        jar = new Map()
+        cookieJarByHost.set(host, jar)
+      }
+      if (parsed.value === '' || /\bmax-age=0\b/i.test(h.value)) {
+        jar.delete(parsed.name)
+      } else {
+        jar.set(parsed.name, parsed.value)
+      }
+    }
+
+    if (captured.length > 0) {
+      setCookieByUrl.set(details.url, { cookies: captured, insertedAt: now })
+    }
+    return {}
+  }
+
+  try {
+    chrome.webRequest.onHeadersReceived.addListener(
+      listener,
+      { urls: ['<all_urls>'] },
+      ['responseHeaders', 'extraHeaders']
+    )
+  } catch (e) {
+    console.warn(
+      'cookieReplay: falling back without webRequest extraHeaders:',
+      e
+    )
+    try {
+      chrome.webRequest.onHeadersReceived.addListener(
+        listener,
+        { urls: ['<all_urls>'] },
+        ['responseHeaders']
+      )
+    } catch (fallbackError) {
+      console.warn('cookieReplay: failed to register listener:', fallbackError)
+      return
+    }
+  }
+
+  isSetUp = true
 }

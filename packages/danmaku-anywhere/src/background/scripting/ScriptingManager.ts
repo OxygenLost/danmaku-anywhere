@@ -1,4 +1,5 @@
 import { inject, injectable } from 'inversify'
+import { hasDynamicContentScripts } from '@/common/environment/browserCapabilities'
 import { type ILogger, LoggerSymbol } from '@/common/Logger'
 import type { MountConfig } from '@/common/options/mountConfig/schema'
 import { MountConfigService } from '@/common/options/mountConfig/service'
@@ -34,7 +35,12 @@ export class ScriptingManager {
   }
 
   setup() {
-    chrome.runtime.onStartup.addListener(async () => {
+    if (!hasDynamicContentScripts()) {
+      this.logger.warn('Dynamic content script registration is unavailable')
+      return
+    }
+
+    chrome.runtime.onStartup?.addListener(async () => {
       const configs = await this.mountConfigService.getAll()
 
       // ensure the handler doesn't run in parallel. This can happen because options.onChange can get called at startup

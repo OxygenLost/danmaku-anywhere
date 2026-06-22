@@ -1,4 +1,8 @@
 import { inject, injectable } from 'inversify'
+import {
+  hasDnrDynamicRules,
+  hasDnrEnabledRulesets,
+} from '@/common/environment/browserCapabilities'
 import { type ILogger, LoggerSymbol } from '@/common/Logger'
 import { getSelfDomain } from './getSelfDomain'
 
@@ -86,6 +90,11 @@ export class NetRequestManager {
   }
 
   setup() {
+    if (!hasDnrDynamicRules()) {
+      this.logger.warn('Dynamic declarativeNetRequest rules are unavailable')
+      return
+    }
+
     chrome.runtime.onInstalled.addListener(async () => {
       try {
         await chrome.declarativeNetRequest.updateDynamicRules({
@@ -104,6 +113,10 @@ export class NetRequestManager {
   }
 
   async getEnabledStaticRulesets() {
+    if (!hasDnrEnabledRulesets()) {
+      return []
+    }
+
     return chrome.declarativeNetRequest.getEnabledRulesets()
   }
 }

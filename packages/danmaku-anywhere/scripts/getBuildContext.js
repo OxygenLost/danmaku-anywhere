@@ -4,8 +4,15 @@ import packageJson from '../package.json' with { type: 'json' }
 const VERSION_SUFFIX = process.env.VERSION_SUFFIX
 const BROWSER = process.env.VITE_TARGET_BROWSER ?? 'chrome'
 const dev = process.env.NODE_ENV === 'development'
+const VALID_BROWSERS = ['chrome', 'firefox', 'safari']
+if (!VALID_BROWSERS.includes(BROWSER)) {
+  throw new Error(
+    `VITE_TARGET_BROWSER must be one of ${VALID_BROWSERS.join('|')}, got: ${BROWSER}`
+  )
+}
 const IS_CHROME = BROWSER === 'chrome'
 const IS_FIREFOX = BROWSER === 'firefox'
+const IS_SAFARI = BROWSER === 'safari'
 
 function detectGitBranch() {
   try {
@@ -50,6 +57,7 @@ export function getBuildContext() {
       name: BROWSER,
       isChrome: IS_CHROME,
       isFirefox: IS_FIREFOX,
+      isSafari: IS_SAFARI,
     },
     appVersion: getVersion(),
     isDev: dev,

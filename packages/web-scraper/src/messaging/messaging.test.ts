@@ -60,4 +60,18 @@ describe('setRequestHeaderRule', () => {
       findHeader(action.responseHeaders, 'Access-Control-Allow-Origin')?.value
     ).toBe('*')
   })
+
+  it('returns without throwing when DNR session rules are unavailable', async () => {
+    vi.stubGlobal('chrome', {
+      declarativeNetRequest: {},
+    })
+
+    await expect(
+      setRequestHeaderRule({
+        url: 'https://cdn.example.com',
+        referer: 'https://source.example.com',
+      })
+    ).resolves.toBeUndefined()
+    expect(updateSessionRules).not.toHaveBeenCalled()
+  })
 })

@@ -93,6 +93,41 @@ describe('cookieReplay', () => {
     expect(addListener).toHaveBeenCalledTimes(1)
   })
 
+  it('does not register a listener when webRequest is unavailable', async () => {
+    vi.resetModules()
+    addListener.mockClear()
+    vi.stubGlobal('chrome', {})
+    const mod = await import('./cookieReplay')
+
+    expect(() => mod.setupCookieReplay()).not.toThrow()
+    expect(addListener).not.toHaveBeenCalled()
+  })
+
+  it('falls back when extraHeaders is rejected', async () => {
+    vi.resetModules()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    addListener = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('unsupported extraHeaders')
+      })
+      .mockImplementationOnce((listener) => {
+        capturedListener = listener
+      })
+    vi.stubGlobal('chrome', {
+      webRequest: {
+        onHeadersReceived: { addListener },
+      },
+    })
+    const mod = await import('./cookieReplay')
+
+    mod.setupCookieReplay()
+
+    expect(addListener).toHaveBeenCalledTimes(2)
+    expect(addListener.mock.calls[1][2]).toEqual(['responseHeaders'])
+    warn.mockRestore()
+  })
+
   it('ignores traffic from real tabs (tabId !== -1)', () => {
     capturedListener(
       makeDetails({
